@@ -164,8 +164,19 @@ func (acu *ACU) DatasetGet(name string, d interface{}) error {
 	if err != nil {
 		return err
 	}
-	r := bytes.NewBuffer(b)
-	return binary.Read(r, binary.LittleEndian, d)
+	return decodeDataset(name, b, d)
+}
+
+// decodeDataset decodes b into d, requiring that b be exactly the size of d.
+func decodeDataset(name string, b []byte, d any) error {
+	n, err := binary.Decode(b, binary.LittleEndian, d)
+	if err != nil {
+		return fmt.Errorf("dataset %s: %w", name, err)
+	}
+	if n != len(b) {
+		return fmt.Errorf("dataset %s: got %d bytes, expected %d", name, len(b), n)
+	}
+	return nil
 }
 
 // ValuesGet fetches the actual values of an ACU module, as JSON.
@@ -216,8 +227,7 @@ func (acu *ACU) StatusGeneral8100Get(record *datasets.StatusGeneral8100) error {
 	if err != nil {
 		return err
 	}
-	r := bytes.NewBuffer(b)
-	return binary.Read(r, binary.LittleEndian, record)
+	return decodeDataset("StatusGeneral8100", b, record)
 }
 
 // PresetPositionSet sets the preset position.
