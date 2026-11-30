@@ -49,14 +49,19 @@ func NewACU(host, port, monitorPort, adminPort string) *ACU {
 }
 
 func (acu *ACU) do(req *http.Request) ([]byte, error) {
+	start := time.Now()
 	resp, err := acu.client.Do(req)
 	if err != nil {
-		return nil, err
+		// the request failed before a complete response header arrived
+		return nil, fmt.Errorf("%s %s: no response after %v (request Content-Length %d): %w",
+			req.Method, req.URL.RequestURI(), time.Since(start), req.ContentLength, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		// the response header arrived, but the body was cut short
+		return nil, fmt.Errorf("%s %s: reading response body after %v (status %q, Content-Length %d, read %d bytes: %q): %w",
+			req.Method, req.URL.RequestURI(), time.Since(start), resp.Status, resp.ContentLength, len(b), truncate(b, 200), err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s", resp.Status)
@@ -65,6 +70,14 @@ func (acu *ACU) do(req *http.Request) ([]byte, error) {
 		return nil, fmt.Errorf("%s", string(b))
 	}
 	return b, nil
+}
+
+// truncate returns at most the first n bytes of b, for logging.
+func truncate(b []byte, n int) []byte {
+	if len(b) > n {
+		return b[:n]
+	}
+	return b
 }
 
 func (acu *ACU) newRequest(method, path string, body io.Reader) (*http.Request, error) {
@@ -242,6 +255,9 @@ func (acu *ACU) ProgramTrackClear() error {
 
 // ProgramTrackAdd appends points to the program track queue.
 func (acu *ACU) ProgramTrackAdd(points []datasets.TimePositionTransfer) error {
+	if len(points) == 0 {
+		return fmt.Errorf("ProgramTrackAdd: no points")
+	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("upload", "TCS")
@@ -256,14 +272,20 @@ func (acu *ACU) ProgramTrackAdd(points []datasets.TimePositionTransfer) error {
 	if err != nil {
 		return err
 	}
+	size := body.Len()
+	first, last := points[0], points[len(points)-1]
+	slog.Debug("ProgramTrackAdd: uploading", "points", len(points), "bytes", size,
+		"first", fmt.Sprintf("%03d %.3f", first.Day, first.TimeOfDay),
+		"last", fmt.Sprintf("%03d %.3f", last.Day, last.TimeOfDay))
 	_, err = acu.post("/UploadPtStack?type=FileMultipart", writer.FormDataContentType(), &body)
 	if err != nil {
-		return err
+		return fmt.Errorf("ProgramTrackAdd: uploading %d points (%d bytes, day %03d %.3f to %03d %.3f): %w",
+			len(points), size, first.Day, first.TimeOfDay, last.Day, last.TimeOfDay, err)
 	}
 	var details datasets.StatusCCatDetailed8100
 	err = acu.DatasetGet("StatusCCatDetailed8100", &details)
 	if err != nil {
-		return err
+		return fmt.Errorf("ProgramTrackAdd: checking status after upload: %w", err)
 	}
 	if details.StartOfProgramTrackTooEarly {
 		return fmt.Errorf("ProgramTrackAdd: StartOfProgramTrackTooEarly")
