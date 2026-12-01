@@ -15,6 +15,7 @@ const (
 	positionTol              = 1e-4
 	speedTol                 = 1e-4
 	maxFreeProgramTrackStack = 10000
+	maxProgramTrackUpload    = 9999 // max samples per upload (ACU ICD 8.9.3)
 
 	// max time for stow, unstow, & survival mode to complete
 	modeChangeTimeout = 5 * time.Minute

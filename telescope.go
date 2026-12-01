@@ -205,8 +205,8 @@ func (t Telescope) EndProgramTrack(finished bool) {
 func (t Telescope) UploadScanPattern(ctx context.Context, pattern ScanPattern, firstBatch chan<- struct{}) error {
 	iter := pattern.Iterator()
 	total := 0
-	samples := make([]ScanPatternSample, maxFreeProgramTrackStack)
-	pts := make([]datasets.TimePositionTransfer, maxFreeProgramTrackStack)
+	samples := make([]ScanPatternSample, maxProgramTrackUpload)
+	pts := make([]datasets.TimePositionTransfer, maxProgramTrackUpload)
 	var status datasets.StatusGeneral8100
 
 	for {
@@ -219,6 +219,7 @@ func (t Telescope) UploadScanPattern(ctx context.Context, pattern ScanPattern, f
 		if nmax == 0 {
 			return fmt.Errorf("upload: ACU program track stack is full")
 		}
+		nmax = min(nmax, maxProgramTrackUpload)
 
 		// upload batch
 		n := 0
