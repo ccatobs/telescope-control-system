@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -377,6 +378,169 @@ func (acu *ACU) PositionBroadcastEnable(host string, port int) error {
 		return err
 	}
 
+	return nil
+}
+
+// acuModuleCommands lists, by module, the commands that ModuleCommand may send,
+// and the names of the fields each takes (nil for none). These are the links
+// on a module's "Commands" tab in the ACU's web interface; a command's fields
+// are the inputs of the form its link shows. Commands the TCS sends another way
+// (e.g. shutter, sun avoidance, reboot, modes) are deliberately left out.
+var acuModuleCommands = map[string]map[string][]string{
+	"Antenna.Corrections.SlaLib Refraction": {
+		"Disable": nil,
+		"Enable":  nil,
+	},
+	"Antenna.Corrections.Spem": {
+		"Disable": nil,
+		"Enable":  nil,
+	},
+	"Antenna.Corrections.Tiltmeter Az": {
+		"Disable": nil,
+		"Enable":  nil,
+	},
+	"Antenna.Corrections.Tiltmeter El": {
+		"Disable": nil,
+		"Enable":  nil,
+	},
+	"Antenna.Services.IdleStow": {
+		"IdleStowDisable": nil,
+		"IdleStowEnable":  nil,
+		"RestartIdleTime": nil,
+	},
+	"Antenna.Services.Statistics": {
+		"Clear Azimuth Current Motor 1":      nil,
+		"Clear Azimuth Position Error":       nil,
+		"Clear Azimuth Sky Position Error":   nil,
+		"Clear Azimuth Torque Motor 1":       nil,
+		"Clear CoRotator Deviation Error":    nil,
+		"Clear CoRotator Position Error":     nil,
+		"Clear CoRotator Sky Position Error": nil,
+		"Clear Elevation Position Error":     nil,
+		"Clear Elevation Sky Position Error": nil,
+	},
+	"DataSets.CmdWeatherStation": {
+		"Set AirPressure":                              {"Press"},
+		"Set RelativeHumidity":                         {"Humi"},
+		"Set Temperature":                              {"Temp"},
+		"Switch off use Ambient Temperature in Local":  nil,
+		"Switch off use Ambient Temperature in Remote": nil,
+		"Switch on use Ambient Temperature in Local":   nil,
+		"Switch on use Ambient Temperature in Remote":  nil,
+	},
+	"DataSets.HVAC": {
+		"Set Speed Fan Yoke Arm A Instrument Space":           {"Speed"},
+		"Set Speed Fan Yoke Arm B":                            {"Speed"},
+		"Set Speed Fan Yoke Traverse A Electronic Space":      {"Speed"},
+		"Set Speed Fan Yoke Traverse B Process Space":         {"Speed"},
+		"Set Speed Fan Yoke Traverse M Servo Space":           {"Speed"},
+		"Set Temperature Yoke Traverse":                       {"Temp"},
+		"Switch off Automatic":                                nil,
+		"Switch off Booster El Housing":                       nil,
+		"Switch off Booster Yoke Traverse A Electronic Space": nil,
+		"Switch off Booster Yoke Traverse B Process Space":    nil,
+		"Switch off Booster Yoke Traverse M Servo Space":      nil,
+		"Switch off Fan El Housing":                           nil,
+		"Switch off Fan Yoke Arm A Instrument Space":          nil,
+		"Switch off Fan Yoke Arm B":                           nil,
+		"Switch off Fan Yoke Traverse A Electronic Space":     nil,
+		"Switch off Fan Yoke Traverse B Process Space":        nil,
+		"Switch off Fan Yoke Traverse M Servo Space":          nil,
+		"Switch off Heater":                                   nil,
+		"Switch on Automatic":                                 nil,
+		"Switch on Booster El Housing":                        nil,
+		"Switch on Booster Yoke Traverse A Electronic Space":  nil,
+		"Switch on Booster Yoke Traverse B Process Space":     nil,
+		"Switch on Booster Yoke Traverse M Servo Space":       nil,
+		"Switch on Fan El Housing":                            nil,
+		"Switch on Fan Yoke Arm A Instrument Space":           nil,
+		"Switch on Fan Yoke Arm B":                            nil,
+		"Switch on Fan Yoke Traverse A Electronic Space":      nil,
+		"Switch on Fan Yoke Traverse B Process Space":         nil,
+		"Switch on Fan Yoke Traverse M Servo Space":           nil,
+		"Switch on Heater":                                    nil,
+	},
+	"DataSets.Lubrication": {
+		"Start Az Lubrication":   nil,
+		"Start AzEl Lubrication": nil,
+		"Start El Lubrication":   nil,
+		"Stop Lubrication":       nil,
+	},
+	"DataSets.PowerDistribution": {
+		"Switch off Lights Electronic Space":   nil,
+		"Switch off Lights Instrument Space 1": nil,
+		"Switch off Lights Instrument Space 2": nil,
+		"Switch off Lights Process Space":      nil,
+		"Switch off Main Lighting":             nil,
+		"Switch off Q2006 DAPS 1":              nil,
+		"Switch off Q2007 DAPS 2":              nil,
+		"Switch off Q2008 DAPS 3":              nil,
+		"Switch off Q2009 DAPS 4":              nil,
+		"Switch off Q2010 DAPS 5":              nil,
+		"Switch off Q2011 DAPS 6":              nil,
+		"Switch off Q2012 DAPS 7":              nil,
+		"Switch off Q2013 DAPS 8":              nil,
+		"Switch on Lights Electronic Space":    nil,
+		"Switch on Lights Instrument Space 1":  nil,
+		"Switch on Lights Instrument Space 2":  nil,
+		"Switch on Lights Process Space":       nil,
+		"Switch on Main Lighting":              nil,
+		"Switch on Q2006 DAPS 1":               nil,
+		"Switch on Q2007 DAPS 2":               nil,
+		"Switch on Q2008 DAPS 3":               nil,
+		"Switch on Q2009 DAPS 4":               nil,
+		"Switch on Q2010 DAPS 5":               nil,
+		"Switch on Q2011 DAPS 6":               nil,
+		"Switch on Q2012 DAPS 7":               nil,
+		"Switch on Q2013 DAPS 8":               nil,
+	},
+	"DataSets.SelfTest": {
+		"Abort Self Test":       nil,
+		"Force Abort Self Test": nil,
+		"Start Self Test":       nil,
+	},
+	"Root": {
+		"AcknowledgeAllFaults": nil,
+	},
+}
+
+// ModuleCommand sends an allowlisted command (see acuModuleCommands) to an
+// ACU module, as if submitting its form on the module's "Commands" tab.
+// values must hold exactly the command's fields.
+func (acu *ACU) ModuleCommand(module, command string, values map[string]string) error {
+	if err := checkModuleCommand(module, command, values); err != nil {
+		return err
+	}
+	data := url.Values{}
+	data.Set("Command", command)
+	for name, v := range values {
+		data.Set(name, v)
+	}
+	path := "/?Module=" + url.QueryEscape(module) + "&Chapter=3&Command"
+	slog.Info("ACU: admin POST", "path", path, "values", data.Encode())
+	_, err := acu.postAdminValues(path, data)
+	return err
+}
+
+// checkModuleCommand checks that a command is allowlisted, and that values
+// holds exactly its fields.
+func checkModuleCommand(module, command string, values map[string]string) error {
+	fields, ok := acuModuleCommands[module][command]
+	if !ok {
+		return fmt.Errorf("command not allowed: module %q, command %q", module, command)
+	}
+	for name := range values {
+		if !slices.Contains(fields, name) {
+			return fmt.Errorf("%s: %s: unknown field %q (fields: %q)", module, command, name, fields)
+		}
+	}
+	data := url.Values{}
+	data.Set("Command", command)
+	for _, name := range fields {
+		if _, ok := values[name]; !ok {
+			return fmt.Errorf("%s: %s: missing field %q (fields: %q)", module, command, name, fields)
+		}
+	}
 	return nil
 }
 

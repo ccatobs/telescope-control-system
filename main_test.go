@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"maps"
 	"math"
@@ -150,5 +151,26 @@ func TestSetSPEMCmdCheck(t *testing.T) {
 	}
 	if err := (setSPEMCmd{"IA": 1, "LEVE": -2}).Check(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestFormValues(t *testing.T) {
+	raw := map[string]jsontext.Value{
+		"a": jsontext.Value(`"1013.25 hPa"`),
+		"b": jsontext.Value(` 1e3 `),
+		"c": jsontext.Value(`true`),
+	}
+	got, err := formValues(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "1013.25 hPa", "b": "1e3", "c": "true"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, bad := range []string{`null`, `[1]`, `{"x":1}`} {
+		if _, err := formValues(map[string]jsontext.Value{"a": jsontext.Value(bad)}); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
 	}
 }

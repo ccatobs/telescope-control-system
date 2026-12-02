@@ -146,6 +146,30 @@ func decodeCmdBody(body io.Reader, v any) (Tags, error) {
 	)
 }
 
+// formValues converts JSON values to form field values. Strings are used
+// as is, and numbers & booleans as written.
+func formValues(raw map[string]jsontext.Value) (map[string]string, error) {
+	values := make(map[string]string, len(raw))
+	for name, v := range raw {
+		if err := v.Compact(); err != nil {
+			return nil, err
+		}
+		switch v.Kind() {
+		case '"':
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return nil, err
+			}
+			values[name] = s
+		case '0', 't', 'f':
+			values[name] = string(v)
+		default:
+			return nil, fmt.Errorf("field %q: value must be a string, number, or boolean", name)
+		}
+	}
+	return values, nil
+}
+
 // checkNoBody returns an error if a command which takes no parameters has a body.
 func checkNoBody(body io.Reader) error {
 	b, err := io.ReadAll(io.LimitReader(body, 1))
@@ -542,6 +566,45 @@ func main() {
 		err = acu.FailureReset()
 		status := http.StatusOK
 		if err != nil {
+			status = http.StatusInternalServerError
+		}
+		jsonResponse(w, id, err, status)
+	})
+
+	mux.HandleFunc("GET /acu/commands", func(w http.ResponseWriter, req *http.Request) {
+		err := writeJSON(w, acuModuleCommands)
+		if err != nil {
+			logError(err)
+		}
+	})
+
+	mux.HandleFunc("POST /acu/command", func(w http.ResponseWriter, req *http.Request) {
+		id := newCmdID()
+		var params struct {
+			Module  string                    `json:"module"`
+			Command string                    `json:"command"`
+			Values  map[string]jsontext.Value `json:"values"`
+		}
+		tags, err := decodeCmdBody(req.Body, &params)
+		var values map[string]string
+		if err == nil {
+			values, err = formValues(params.Values)
+		}
+		if err == nil {
+			err = checkModuleCommand(params.Module, params.Command, values)
+			if err != nil {
+				err = fmt.Errorf("%w (see /acu/commands)", err)
+			}
+		}
+		if err != nil {
+			jsonResponse(w, id, err, http.StatusBadRequest)
+			return
+		}
+		logNewCmd(id, "acu command: "+params.Module+": "+params.Command, tags)
+		err = acu.ModuleCommand(params.Module, params.Command, values)
+		status := http.StatusOK
+		if err != nil {
+			logCmdError(id, err)
 			status = http.StatusInternalServerError
 		}
 		jsonResponse(w, id, err, status)

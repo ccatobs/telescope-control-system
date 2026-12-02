@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json/v2"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -161,5 +162,80 @@ func TestCommandsSerialized(t *testing.T) {
 	wg.Wait()
 	if m := maxInflight.Load(); m != 1 {
 		t.Errorf("%d commands in flight at once", m)
+	}
+}
+
+func TestModuleCommand(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if ct := req.Header.Get("Content-Type"); ct != "application/x-www-form-urlencoded" {
+			t.Errorf("Content-Type = %q", ct)
+		}
+		b, _ := io.ReadAll(req.Body)
+		got = append(got, req.Method+" "+req.URL.RequestURI()+" "+string(b))
+	}))
+	defer srv.Close()
+
+	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	acu := NewACU(host, "1", "1", port) // only the admin port works
+	for _, c := range []struct {
+		module, command string
+		values          map[string]string
+	}{
+		{"DataSets.PowerDistribution", "Switch off Main Lighting", nil},
+		{"Antenna.Corrections.Tiltmeter Az", "Disable", nil},
+		{"DataSets.CmdWeatherStation", "Set AirPressure", map[string]string{"Press": "1013.25"}},
+	} {
+		if err := acu.ModuleCommand(c.module, c.command, c.values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		"POST /?Module=DataSets.PowerDistribution&Chapter=3&Command Command=Switch+off+Main+Lighting",
+		"POST /?Module=Antenna.Corrections.Tiltmeter+Az&Chapter=3&Command Command=Disable",
+		"POST /?Module=DataSets.CmdWeatherStation&Chapter=3&Command Command=Set+AirPressure&Press=1013.25",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sent\n%q\nwant\n%q", got, want)
+	}
+
+	// bad commands are never sent
+	for _, c := range []struct {
+		module, command string
+		values          map[string]string
+	}{
+		{"DataSets.PowerDistribution", "SetParameter", nil},
+		{"DataSets.PowerDistribution", "Switch off Main Lighting&Command=SetParameter", nil},
+		{"DataSets.PowerDistribution", "Switch off Main Lighting", map[string]string{"Command": "SetParameter"}},
+		{"DataSets.CmdGeneralTransfer", "ACU Reboot", nil},
+		{"DataSets.Shutter", "ShutterOpen", nil},
+		{"Root", "DisconnectAllModules", nil},
+		{"DataSets.CmdWeatherStation", "Set AirPressure", nil},
+		{"DataSets.CmdWeatherStation", "Set AirPressure", map[string]string{"Press": "1", "Temp": "2"}},
+		{"DataSets.HVAC", "Set Temperature Yoke Traverse", map[string]string{"Speed": "1"}},
+		{"", "", nil},
+	} {
+		if err := acu.ModuleCommand(c.module, c.command, c.values); err == nil {
+			t.Errorf("%+v: no error", c)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("sent %d requests, want %d: %q", len(got), len(want), got)
+	}
+}
+
+func TestModuleCommandsAllowlist(t *testing.T) {
+	for module, cmds := range acuModuleCommands {
+		if len(cmds) == 0 {
+			t.Errorf("%s: no commands", module)
+		}
+		for c, fields := range cmds {
+			if slices.Contains(fields, "Command") {
+				t.Errorf("%s: %s: field named Command", module, c)
+			}
+			if fields == nil && (strings.HasPrefix(c, "Set") || strings.HasPrefix(c, "Save")) {
+				t.Errorf("%s: %q may need a value or change configuration", module, c)
+			}
+		}
 	}
 }

@@ -232,6 +232,32 @@ Get details of telescope position (lat, long, elevation)
 
 Lower-level commands which talk to the ACU directly.
 
+### `/acu/command`
+
+Send a command to an ACU module, as if submitting its form on the module's
+"Commands" tab in the ACU's web interface.
+Only allowlisted commands are accepted. `GET /acu/commands` lists them by module,
+with the names of the fields each takes; give their values in `values`
+(strings, numbers, or booleans).
+Module names may contain spaces (e.g. `Antenna.Corrections.Tiltmeter Az`).
+
+```sh
+curl 'localhost:5600/acu/commands'
+curl -X POST 'localhost:5600/acu/command' -d@- <<___
+{
+    "module": "DataSets.PowerDistribution",
+    "command": "Switch off Main Lighting"
+}
+___
+curl -X POST 'localhost:5600/acu/command' -d@- <<___
+{
+    "module": "DataSets.HVAC",
+    "command": "Set Temperature Yoke Traverse",
+    "values": {"Temp": 15}
+}
+___
+```
+
 ### `/acu/datasets`
 
 List the names of the available ACU datasets.
