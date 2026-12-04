@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -168,6 +169,25 @@ func formValues(raw map[string]jsontext.Value) (map[string]string, error) {
 		}
 	}
 	return values, nil
+}
+
+// moduleCommandDesc describes an ACU module command for the log, e.g.
+// "acu command: DataSets.HVAC: Set Temperature Yoke Traverse: Temp=15".
+// Values are sorted by name, and quoted if they're empty or could be misread.
+func moduleCommandDesc(module, command string, values map[string]string) string {
+	desc := "acu command: " + module + ": " + command
+	var fields []string
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		v := values[name]
+		if q := strconv.Quote(v); v == "" || q != `"`+v+`"` || strings.ContainsAny(v, " ,=") {
+			v = q
+		}
+		fields = append(fields, name+"="+v)
+	}
+	if len(fields) > 0 {
+		desc += ": " + strings.Join(fields, ", ")
+	}
+	return desc
 }
 
 // checkNoBody returns an error if a command which takes no parameters has a body.
@@ -600,7 +620,7 @@ func main() {
 			jsonResponse(w, id, err, http.StatusBadRequest)
 			return
 		}
-		logNewCmd(id, "acu command: "+params.Module+": "+params.Command, tags)
+		logNewCmd(id, moduleCommandDesc(params.Module, params.Command, values), tags)
 		err = acu.ModuleCommand(params.Module, params.Command, values)
 		status := http.StatusOK
 		if err != nil {

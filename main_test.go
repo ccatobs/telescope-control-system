@@ -174,3 +174,19 @@ func TestFormValues(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleCommandDesc(t *testing.T) {
+	for _, c := range []struct {
+		values map[string]string
+		want   string
+	}{
+		{nil, "acu command: DataSets.HVAC: Switch on Heater"},
+		{map[string]string{"Temp": "15"}, "acu command: DataSets.HVAC: Switch on Heater: Temp=15"},
+		{map[string]string{"b": "2", "a": "1"}, "acu command: DataSets.HVAC: Switch on Heater: a=1, b=2"},
+		{map[string]string{"a": "", "b": "x, c=y", "c": "\n"}, `acu command: DataSets.HVAC: Switch on Heater: a="", b="x, c=y", c="\n"`},
+	} {
+		if got := moduleCommandDesc("DataSets.HVAC", "Switch on Heater", c.values); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
