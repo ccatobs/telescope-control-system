@@ -30,8 +30,8 @@ const (
 	// longer than clientTimeout, since the idle runner may be polling the status
 	commandBusyTimeout = clientTimeout + time.Second
 
-	// max time waiting to queue stow or survival mode, while the command
-	// they aborted stops (e.g. waits for program track uploads)
+	// max time waiting to queue survival mode, while the command
+	// it aborted stops (e.g. waits for program track uploads)
 	priorityCommandBusyTimeout = 30 * time.Second
 
 	// max time waiting for a queued command to start
@@ -685,10 +685,10 @@ func main() {
 				return
 			}
 
-			// stow & survival mode take priority over the running command
+			// survival mode takes priority over the running command
 			busyTimeout := commandBusyTimeout
 			switch cmd.(type) {
-			case stowCmd, survivalModeCmd:
+			case survivalModeCmd:
 				c := make(chan bool)
 				abort <- c
 				if <-c {

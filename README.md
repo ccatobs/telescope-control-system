@@ -357,7 +357,7 @@ curl 'localhost:5600/acu/status'
 ### `/acu/stow`
 
 Insert the stow pins, without moving the telescope.
-Aborts the running command, if any.
+Like other commands, it's refused (`"busy"`) while another command is running.
 Done once the elevation axis is in its stow position, the pins are inserted, and both axes have stopped.
 
 ```sh
