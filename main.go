@@ -439,7 +439,7 @@ func main() {
 
 			// wait for command to finish
 			aborted := false
-			for done := false; !done; {
+			for done := isDone == nil; !done; {
 				select {
 				case <-time.After(statusUpdateDuration):
 					err = tel.UpdateStatus()

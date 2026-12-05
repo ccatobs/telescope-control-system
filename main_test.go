@@ -223,8 +223,8 @@ func TestACUModuleCmd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done, err := isDone(tel); !done || err != nil {
-		t.Errorf("isDone = %v, %v", done, err)
+	if isDone != nil {
+		t.Error("isDone not nil, so the runner would wait a status poll")
 	}
 	want := []string{"POST /?Module=DataSets.HVAC&Chapter=3&Command Command=Set+Temperature+Yoke+Traverse&Temp=15"}
 	if !slices.Equal(got, want) {

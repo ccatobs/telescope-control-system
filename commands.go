@@ -69,6 +69,8 @@ func checkProgramTrackStartTime(startTime float64) error {
 	return nil
 }
 
+// IsDoneFunc reports whether a running command is done.
+// Commands which are done once started return a nil IsDoneFunc.
 type IsDoneFunc func(*Telescope) (bool, error)
 
 type Command interface {
@@ -102,7 +104,7 @@ func (cmd enablePositionBroadcastCmd) Check() error {
 
 func (cmd enablePositionBroadcastCmd) Start(ctx context.Context, t *Telescope) (IsDoneFunc, error) {
 	err := t.EnablePositionBroadcast(cmd.Host, cmd.Port)
-	return func(*Telescope) (bool, error) { return true, nil }, err
+	return nil, err
 }
 
 /*
@@ -133,7 +135,7 @@ func (cmd acuModuleCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, 
 	if err == nil {
 		err = tel.acu.ModuleCommand(cmd.Module, cmd.Command, values)
 	}
-	return func(*Telescope) (bool, error) { return true, nil }, err
+	return nil, err
 }
 
 // GoString describes the command for the log.
@@ -184,7 +186,7 @@ func (cmd setSPEMCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, er
 			return nil, fmt.Errorf("setting SPEM parameter %s: %w", name, err)
 		}
 	}
-	return func(*Telescope) (bool, error) { return true, nil }, nil
+	return nil, nil
 }
 
 /*
