@@ -209,7 +209,47 @@ func TestReadyDuringUpdateStatus(t *testing.T) {
 		}
 	}()
 	for range 20 {
-		tel.Ready()
+		tel.ReadyToMove()
 	}
 	<-done
+}
+
+// ReadyForCommands needs only a fresh status in remote mode; ReadyToMove needs more.
+func TestReadiness(t *testing.T) {
+	var log []string
+	tel := NewTelescope(fakeProgramTrackACU(t, &log, false)) // no StatusExtra8100
+
+	if err := tel.ReadyForCommands(); err == nil {
+		t.Error("ReadyForCommands with no status: no error")
+	}
+	tel.status.Store(&datasets.StatusGeneral8100{Year: 2024})
+	if err := tel.ReadyForCommands(); err == nil || !strings.Contains(err.Error(), "remote") {
+		t.Errorf("ReadyForCommands in local mode: %v", err)
+	}
+	tel.status.Store(&datasets.StatusGeneral8100{Year: 2024, Remote: true})
+	if err := tel.ReadyForCommands(); err != nil {
+		t.Errorf("ReadyForCommands: %v", err)
+	}
+	if err := tel.ReadyToMove(); err == nil {
+		t.Error("ReadyToMove without StatusExtra8100: no error")
+	}
+
+	// motion commands need ReadyToMove; others only ReadyForCommands
+	for _, c := range []struct {
+		cmd      Command
+		needMove bool
+	}{
+		{moveToCmd{Azimuth: 120, Elevation: 45}, true},
+		{stowCmd{}, true},
+		{setSPEMCmd{"IA": 1}, false},
+		{enablePositionBroadcastCmd{Host: "h", Port: 10000}, false},
+		{acuModuleCmd{Module: "DataSets.PowerDistribution", Command: "Switch on Main Lighting"}, false},
+		{acuModuleCmd{Module: "DataSets.Lubrication", Command: "Start Az Lubrication"}, false},
+		{acuModuleCmd{Module: "DataSets.Lubrication", Command: "Stop Lubrication"}, false},
+	} {
+		err := checkReady(c.cmd, tel)
+		if c.needMove != (err != nil) {
+			t.Errorf("%#v: checkReady = %v", c.cmd, err)
+		}
+	}
 }

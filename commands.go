@@ -78,6 +78,20 @@ type Command interface {
 	Start(context.Context, *Telescope) (IsDoneFunc, error)
 }
 
+// readyChecker is implemented by commands which don't need the telescope
+// to be ReadyToMove before they start.
+type readyChecker interface {
+	CheckReady(*Telescope) error
+}
+
+// checkReady returns an error unless the telescope is ready to start cmd.
+func checkReady(cmd Command, tel *Telescope) error {
+	if c, ok := cmd.(readyChecker); ok {
+		return c.CheckReady(tel)
+	}
+	return tel.ReadyToMove()
+}
+
 // JSON times are float64 unixtime in seconds,
 // except that small values are relative to now.
 func jsontime(x float64) time.Time {
@@ -100,6 +114,10 @@ func (cmd enablePositionBroadcastCmd) Check() error {
 		return fmt.Errorf("invalid port number %d", cmd.Port)
 	}
 	return nil
+}
+
+func (cmd enablePositionBroadcastCmd) CheckReady(tel *Telescope) error {
+	return tel.ReadyForCommands()
 }
 
 func (cmd enablePositionBroadcastCmd) Start(ctx context.Context, t *Telescope) (IsDoneFunc, error) {
@@ -128,6 +146,13 @@ func (cmd acuModuleCmd) Check() error {
 		return fmt.Errorf("%w (see /acu/commands)", err)
 	}
 	return nil
+}
+
+// CheckReady only needs the telescope to be ReadyForCommands, since module
+// commands are sent as is; it's up to the caller to know whether one moves
+// the telescope.
+func (cmd acuModuleCmd) CheckReady(tel *Telescope) error {
+	return tel.ReadyForCommands()
 }
 
 func (cmd acuModuleCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, error) {
@@ -173,6 +198,10 @@ func (cmd setSPEMCmd) Check() error {
 		}
 	}
 	return nil
+}
+
+func (cmd setSPEMCmd) CheckReady(tel *Telescope) error {
+	return tel.ReadyForCommands()
 }
 
 func (cmd setSPEMCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, error) {

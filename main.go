@@ -336,7 +336,7 @@ func main() {
 	if err != nil {
 		logError(err)
 	}
-	err = tel.Ready()
+	err = tel.ReadyForCommands()
 	if err != nil {
 		logError(err)
 	}
@@ -409,7 +409,7 @@ func main() {
 			cmd := qc.cmd
 			logNewCmd(qc.id, fmt.Sprintf("%#v", cmd), qc.tags)
 
-			if err := tel.Ready(); err != nil {
+			if err := checkReady(cmd, tel); err != nil {
 				logCmdError(qc.id, err)
 				qc.started <- cmdStarted{err, http.StatusServiceUnavailable}
 				continue
@@ -475,7 +475,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, req *http.Request) {
-		err := tel.Ready()
+		err := tel.ReadyForCommands()
 		statusCode := http.StatusServiceUnavailable
 		if err == nil {
 			statusCode = http.StatusOK

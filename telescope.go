@@ -86,19 +86,32 @@ func (t *Telescope) CalibrateTime() error {
 	return nil
 }
 
-func (t Telescope) Ready() error {
+// ReadyForCommands returns an error unless the ACU can take commands:
+// it's responding, and in remote mode (it refuses all commands in local mode).
+func (t Telescope) ReadyForCommands() error {
 	rec := t.Status()
 	if rec.Year == 0 {
 		return fmt.Errorf("can't contact ACU")
 	}
+	if !rec.Remote {
+		return fmt.Errorf("ACU not in remote mode")
+	}
+	return nil
+}
+
+// ReadyToMove returns an error unless the telescope can move: it's
+// ReadyForCommands, the ACU's clock matches the TCS's, and the axes,
+// their computers, and their profilers are all enabled.
+func (t Telescope) ReadyToMove() error {
+	if err := t.ReadyForCommands(); err != nil {
+		return err
+	}
+	rec := t.Status()
 	if rec.Year > 2024 {
 		mismatch := statusTime(rec).Sub(time.Now().Add(t.pointing.tOffset))
 		if mismatch.Abs() > 2*time.Second {
 			return fmt.Errorf("ACU & TCS clock mismatch: %v", mismatch)
 		}
-	}
-	if !rec.Remote {
-		return fmt.Errorf("ACU not in remote mode")
 	}
 	if rec.AzimuthComputerDisabled != 0 {
 		return fmt.Errorf("ACU azimuth computer disabled")

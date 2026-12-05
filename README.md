@@ -70,9 +70,16 @@ Command responses are JSON, and include a TCS-generated command `id`:
 Commands which move the telescope or change the ACU's state (including
 `/acu/command`) run one at a time. The response comes once the command has
 started, so it includes any error starting it: `400` for bad parameters,
-`503` if another command is running (`"busy"`) or the ACU isn't ready
-(e.g. not in remote mode), and `500` if the ACU rejects it. Errors after
-a long command (e.g. `/track`) has started appear in the TCS log.
+`503` if another command is running (`"busy"`) or the ACU isn't ready,
+and `500` if the ACU rejects it. Errors after a long command (e.g. `/track`)
+has started appear in the TCS log.
+
+Every command needs the ACU to be responding and in remote mode. Commands which
+move the telescope also need the ACU & TCS clocks to agree, and the axes, their
+computers, and their profilers to be enabled; `/healthz` reports this. Commands
+which don't move it (`/acu/spem`, `/acu/position-broadcast`) can run without,
+as can `/acu/command`, which sends commands as is: check the axes yourself
+before sending one which moves the telescope (e.g. lubrication, self test).
 
 IDs are assigned to every recognized `POST` command, including rejected ones,
 and also appear in the TCS log. They increase monotonically, and are seeded
