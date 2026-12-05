@@ -384,8 +384,10 @@ func (acu *ACU) PositionBroadcastEnable(host string, port int) error {
 // acuModuleCommands lists, by module, the commands that ModuleCommand may send,
 // and the names of the fields each takes (nil for none). These are the links
 // on a module's "Commands" tab in the ACU's web interface; a command's fields
-// are the inputs of the form its link shows. Commands the TCS sends another way
-// (e.g. shutter, sun avoidance, reboot, modes) are deliberately left out.
+// are the inputs of the form its link shows. Some of these move the telescope
+// (e.g. "MoveElToNB") or disable a safety system ("Disable SAS").
+// Commands which change the ACU's configuration (e.g. SetParameter) or
+// duplicate a TCS endpoint (e.g. reboot, modes) are deliberately left out.
 var acuModuleCommands = map[string]map[string][]string{
 	"Antenna.Corrections.SlaLib Refraction": {
 		"Disable": nil,
@@ -407,6 +409,12 @@ var acuModuleCommands = map[string]map[string][]string{
 		"IdleStowDisable": nil,
 		"IdleStowEnable":  nil,
 		"RestartIdleTime": nil,
+	},
+	"Antenna.Services.Shutter": {
+		"MoveElToNB":       nil,
+		"ShutterClose":     nil,
+		"ShutterCloseStow": nil,
+		"ShutterOpen":      nil,
 	},
 	"Antenna.Services.Statistics": {
 		"Clear Azimuth Current Motor 1":      nil,
@@ -498,6 +506,16 @@ var acuModuleCommands = map[string]map[string][]string{
 		"Abort Self Test":       nil,
 		"Force Abort Self Test": nil,
 		"Start Self Test":       nil,
+	},
+	"DataSets.Shutter": {
+		"Move Elevation to survival on NB": nil,
+		"ShutterClose":                     nil,
+		"ShutterOpen":                      nil,
+	},
+	"DataSets.SunAvoidance": {
+		"Confirm PLC time": nil,
+		"Disable SAS":      nil,
+		"Enable SAS":       nil,
 	},
 	"Root": {
 		"AcknowledgeAllFaults": nil,
