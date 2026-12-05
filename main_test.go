@@ -3,9 +3,13 @@ package main
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"io"
 	"maps"
 	"math"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +192,59 @@ func TestModuleCommandDesc(t *testing.T) {
 		if got := moduleCommandDesc("DataSets.HVAC", "Switch on Heater", c.values); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
+	}
+}
+
+func TestACUModuleCmd(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		got = append(got, req.Method+" "+req.URL.RequestURI()+" "+string(b))
+	}))
+	defer srv.Close()
+	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	tel := NewTelescope(NewACU(host, port, port, port))
+
+	body := `{"module": "DataSets.HVAC", "command": "Set Temperature Yoke Traverse", "values": {"Temp": 15}, "tags": {"obs": "x"}}`
+	cmd, tags, err := paramsCmd[acuModuleCmd](strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tags["obs"] != "x" {
+		t.Errorf("tags = %v", tags)
+	}
+	if err := cmd.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if desc, want := fmt.Sprintf("%#v", cmd), "acu command: DataSets.HVAC: Set Temperature Yoke Traverse: Temp=15"; desc != want {
+		t.Errorf("log desc = %q, want %q", desc, want)
+	}
+	isDone, err := cmd.Start(t.Context(), tel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := isDone(tel); !done || err != nil {
+		t.Errorf("isDone = %v, %v", done, err)
+	}
+	want := []string{"POST /?Module=DataSets.HVAC&Chapter=3&Command Command=Set+Temperature+Yoke+Traverse&Temp=15"}
+	if !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{
+		`{"module": "DataSets.HVAC", "command": "SetParameter"}`,
+		`{"module": "DataSets.HVAC", "command": "Set Temperature Yoke Traverse"}`,
+		`{"module": "DataSets.HVAC", "command": "Set Temperature Yoke Traverse", "values": {"Temp": null}}`,
+	} {
+		cmd, _, err := paramsCmd[acuModuleCmd](strings.NewReader(bad))
+		if err == nil {
+			err = cmd.Check()
+		}
+		if err == nil {
+			t.Errorf("%s: no error", bad)
+		}
+	}
+	if _, _, err := paramsCmd[acuModuleCmd](strings.NewReader(`{"module": "Root", "command": "AcknowledgeAllFaults", "extra": 1}`)); err == nil {
+		t.Error("unknown field: no error")
 	}
 }

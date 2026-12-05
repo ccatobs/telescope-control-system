@@ -29,6 +29,9 @@ const (
 	// max time waiting to queue command
 	commandBusyTimeout = 500 * time.Millisecond
 
+	// max time waiting for a queued command to start
+	commandStartTimeout = 30 * time.Second
+
 	// http connection timeout
 	connectionTimeout = 1000 * time.Millisecond
 )
@@ -225,6 +228,14 @@ type queuedCmd struct {
 	endpoint string
 	tags     Tags
 	cmd      Command
+	started  chan<- cmdStarted // must be buffered, so the runner never blocks
+}
+
+// cmdStarted is the result of starting a queued command:
+// a nil err if it started, else why not and the HTTP status to report.
+type cmdStarted struct {
+	err    error
+	status int
 }
 
 // runningCmd describes the currently running command, as reported by /status.
@@ -391,6 +402,7 @@ func main() {
 
 			if err := tel.Ready(); err != nil {
 				logCmdError(qc.id, err)
+				qc.started <- cmdStarted{err, http.StatusServiceUnavailable}
 				continue
 			}
 
@@ -406,12 +418,15 @@ func main() {
 			isDone, err := cmd.Start(ctx, tel)
 			if err != nil {
 				logCmdError(qc.id, err)
+				qc.started <- cmdStarted{err, http.StatusInternalServerError}
 				cancel()
 				tel.WaitForUploads()
 				tel.EndProgramTrack(false)
 				running.Store(nil)
 				continue
 			}
+
+			qc.started <- cmdStarted{nil, http.StatusOK}
 
 			// wait for command to finish
 			aborted := false
@@ -598,38 +613,6 @@ func main() {
 		}
 	})
 
-	mux.HandleFunc("POST /acu/command", func(w http.ResponseWriter, req *http.Request) {
-		id := newCmdID()
-		var params struct {
-			Module  string                    `json:"module"`
-			Command string                    `json:"command"`
-			Values  map[string]jsontext.Value `json:"values"`
-		}
-		tags, err := decodeCmdBody(req.Body, &params)
-		var values map[string]string
-		if err == nil {
-			values, err = formValues(params.Values)
-		}
-		if err == nil {
-			err = checkModuleCommand(params.Module, params.Command, values)
-			if err != nil {
-				err = fmt.Errorf("%w (see /acu/commands)", err)
-			}
-		}
-		if err != nil {
-			jsonResponse(w, id, err, http.StatusBadRequest)
-			return
-		}
-		logNewCmd(id, moduleCommandDesc(params.Module, params.Command, values), tags)
-		err = acu.ModuleCommand(params.Module, params.Command, values)
-		status := http.StatusOK
-		if err != nil {
-			logCmdError(id, err)
-			status = http.StatusInternalServerError
-		}
-		jsonResponse(w, id, err, status)
-	})
-
 	mux.HandleFunc("POST /acu/reboot", func(w http.ResponseWriter, req *http.Request) {
 		id := newCmdID()
 		err := checkNoBody(req.Body)
@@ -703,16 +686,34 @@ func main() {
 				}
 			}
 
+			// starting the command can take longer than connectionTimeout
+			err = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(commandBusyTimeout + commandStartTimeout + connectionTimeout))
+			if err != nil {
+				logError(err)
+			}
+
 			// queue command
+			started := make(chan cmdStarted, 1)
 			select {
-			case cmds <- queuedCmd{id, req.URL.Path, tags, cmd}:
+			case cmds <- queuedCmd{id, req.URL.Path, tags, cmd, started}:
 			case <-time.After(commandBusyTimeout):
 				jsonResponse(w, id, fmt.Errorf("busy"), http.StatusServiceUnavailable)
 				return
 			}
-			jsonResponse(w, id, nil, http.StatusOK)
+
+			// wait for it to start, so the caller gets any error
+			select {
+			case r := <-started:
+				jsonResponse(w, id, r.err, r.status)
+			case <-time.After(commandStartTimeout):
+				err = fmt.Errorf("queued, but still starting after %v", commandStartTimeout)
+				jsonResponse(w, id, err, http.StatusGatewayTimeout)
+			case <-req.Context().Done():
+				// the caller went away; the command carries on
+			}
 		}
 	}
+	mux.HandleFunc("POST /acu/command", commandHandler(paramsCmd[acuModuleCmd]))
 	mux.HandleFunc("POST /acu/position-broadcast", commandHandler(paramsCmd[enablePositionBroadcastCmd]))
 	mux.HandleFunc("POST /acu/spem", commandHandler(paramsCmd[setSPEMCmd]))
 	mux.HandleFunc("POST /acu/stow", commandHandler(noParamsCmd(stowCmd{})))

@@ -67,6 +67,13 @@ Command responses are JSON, and include a TCS-generated command `id`:
 {"status":"error","id":14478539200,"message":"commanded azimuth (1000) out of range [-180,360]"}
 ```
 
+Commands which move the telescope or change the ACU's state (including
+`/acu/command`) run one at a time. The response comes once the command has
+started, so it includes any error starting it: `400` for bad parameters,
+`503` if another command is running (`"busy"`) or the ACU isn't ready
+(e.g. not in remote mode), and `500` if the ACU rejects it. Errors after
+a long command (e.g. `/track`) has started appear in the TCS log.
+
 IDs are assigned to every recognized `POST` command, including rejected ones,
 and also appear in the TCS log. They increase monotonically, and are seeded
 from the startup time (in milliseconds) so they stay unique across restarts.

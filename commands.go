@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"log/slog"
 	"math"
@@ -102,6 +103,43 @@ func (cmd enablePositionBroadcastCmd) Check() error {
 func (cmd enablePositionBroadcastCmd) Start(ctx context.Context, t *Telescope) (IsDoneFunc, error) {
 	err := t.EnablePositionBroadcast(cmd.Host, cmd.Port)
 	return func(*Telescope) (bool, error) { return true, nil }, err
+}
+
+/*
+ */
+
+// acuModuleCmd sends an allowlisted command to an ACU module
+// (see acuModuleCommands).
+type acuModuleCmd struct {
+	Module  string                    `json:"module"`
+	Command string                    `json:"command"`
+	Values  map[string]jsontext.Value `json:"values,omitempty"`
+}
+
+func (cmd acuModuleCmd) Check() error {
+	values, err := formValues(cmd.Values)
+	if err != nil {
+		return err
+	}
+	err = checkModuleCommand(cmd.Module, cmd.Command, values)
+	if err != nil {
+		return fmt.Errorf("%w (see /acu/commands)", err)
+	}
+	return nil
+}
+
+func (cmd acuModuleCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, error) {
+	values, err := formValues(cmd.Values)
+	if err == nil {
+		err = tel.acu.ModuleCommand(cmd.Module, cmd.Command, values)
+	}
+	return func(*Telescope) (bool, error) { return true, nil }, err
+}
+
+// GoString describes the command for the log.
+func (cmd acuModuleCmd) GoString() string {
+	values, _ := formValues(cmd.Values)
+	return moduleCommandDesc(cmd.Module, cmd.Command, values)
 }
 
 /*
