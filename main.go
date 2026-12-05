@@ -26,14 +26,23 @@ const (
 	// poll the ACU status at 1 Hz
 	statusUpdateDuration = 1000 * time.Millisecond
 
-	// max time waiting to queue command
-	commandBusyTimeout = 500 * time.Millisecond
+	// max time waiting to queue a command when none is running;
+	// longer than clientTimeout, since the idle runner may be polling the status
+	commandBusyTimeout = clientTimeout + time.Second
+
+	// max time waiting to queue stow or survival mode, while the command
+	// they aborted stops (e.g. waits for program track uploads)
+	priorityCommandBusyTimeout = 30 * time.Second
 
 	// max time waiting for a queued command to start
 	commandStartTimeout = 30 * time.Second
 
-	// http connection timeout
-	connectionTimeout = 1000 * time.Millisecond
+	// http server timeouts:
+	requestHeaderTimeout = 2 * time.Second  // reading a request's headers
+	requestReadTimeout   = 30 * time.Second // reading a whole request (e.g. a long /path)
+	// handling a request & writing the response; handlers may make a few
+	// ACU requests, each up to clientTimeout. Queued commands extend it.
+	responseWriteTimeout = 10 * time.Second
 )
 
 func init() {
@@ -677,6 +686,7 @@ func main() {
 			}
 
 			// stow & survival mode take priority over the running command
+			busyTimeout := commandBusyTimeout
 			switch cmd.(type) {
 			case stowCmd, survivalModeCmd:
 				c := make(chan bool)
@@ -684,10 +694,17 @@ func main() {
 				if <-c {
 					slog.Info("aborted running command", "cmd", id)
 				}
+				busyTimeout = priorityCommandBusyTimeout
+			default:
+				// refuse at once if a command is running
+				if running.Load() != nil {
+					jsonResponse(w, id, fmt.Errorf("busy"), http.StatusServiceUnavailable)
+					return
+				}
 			}
 
-			// starting the command can take longer than connectionTimeout
-			err = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(commandBusyTimeout + commandStartTimeout + connectionTimeout))
+			// queuing & starting the command can take longer than responseWriteTimeout
+			err = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(busyTimeout + commandStartTimeout + responseWriteTimeout))
 			if err != nil {
 				logError(err)
 			}
@@ -696,7 +713,7 @@ func main() {
 			started := make(chan cmdStarted, 1)
 			select {
 			case cmds <- queuedCmd{id, req.URL.Path, tags, cmd, started}:
-			case <-time.After(commandBusyTimeout):
+			case <-time.After(busyTimeout):
 				jsonResponse(w, id, fmt.Errorf("busy"), http.StatusServiceUnavailable)
 				return
 			}
@@ -749,10 +766,11 @@ func main() {
 
 	// start accepting commands
 	server := &http.Server{
-		Addr:         apiAddr,
-		Handler:      mux,
-		ReadTimeout:  connectionTimeout,
-		WriteTimeout: connectionTimeout,
+		Addr:              apiAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: requestHeaderTimeout,
+		ReadTimeout:       requestReadTimeout,
+		WriteTimeout:      responseWriteTimeout,
 	}
 	slog.Info("listening", "addr", server.Addr)
 	err = server.ListenAndServe()
