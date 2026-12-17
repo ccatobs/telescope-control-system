@@ -321,11 +321,13 @@ func main() {
 	acuMonitorPort := getenv("FYST_ACU_MONITOR_PORT", "8110")
 	acuAdminPort := getenv("FYST_ACU_ADMIN_PORT", "8080")
 	apiAddr := getenv("FYST_TCS_ADDR", ":5600")
+	adamAddr := getenv("FYST_ADAM_ADDR", "192.168.1.120:502")
 	trackUploadURL := os.Getenv("TCS_PROGRAM_TRACK_UPLOAD_URL")
 
 	acu := NewACU(acuHost, acuPort, acuMonitorPort, acuAdminPort)
 	tel := NewTelescope(acu)
 	tel.trackUploadURL = trackUploadURL
+	adam := NewADAM(adamAddr)
 
 	// report immediately any ACU problems
 	err := tel.UpdateStatus()
@@ -636,6 +638,47 @@ func main() {
 			status = http.StatusInternalServerError
 		}
 		jsonResponse(w, id, err, status)
+	})
+
+	// E-stop & power, via the ADAM-6051 module
+	adamHandler := func(desc string, action func() error) http.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) {
+			id := newCmdID()
+			err := checkNoBody(req.Body)
+			if err != nil {
+				jsonResponse(w, id, err, http.StatusBadRequest)
+				return
+			}
+			logNewCmd(id, desc, nil)
+			err = action()
+			status := http.StatusOK
+			if err != nil {
+				logCmdError(id, err)
+				status = http.StatusInternalServerError
+			}
+			jsonResponse(w, id, err, status)
+		}
+	}
+	mux.HandleFunc("POST /estop/on", adamHandler("e-stop on", adam.TriggerEstop))
+	mux.HandleFunc("POST /estop/off", adamHandler("e-stop off", adam.ClearEstop))
+	mux.HandleFunc("POST /power/off", adamHandler("telescope power off", adam.PowerOff))
+	mux.HandleFunc("POST /power/on", adamHandler("telescope power on", adam.PowerOn))
+
+	mux.HandleFunc("GET /estop", func(w http.ResponseWriter, req *http.Request) {
+		on, err := adam.EstopTriggered()
+		if err != nil {
+			jsonResponse(w, 0, err, http.StatusInternalServerError)
+			return
+		}
+		logError(writeJSON(w, map[string]bool{"on": on}))
+	})
+	mux.HandleFunc("GET /power", func(w http.ResponseWriter, req *http.Request) {
+		on, err := adam.PowerIsOn()
+		if err != nil {
+			jsonResponse(w, 0, err, http.StatusInternalServerError)
+			return
+		}
+		logError(writeJSON(w, map[string]bool{"on": on}))
 	})
 
 	// deprecated wraps a handler for an old endpoint name, logging a warning.

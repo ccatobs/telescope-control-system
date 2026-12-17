@@ -17,6 +17,7 @@ go build
 ```
 export FYST_ACU_HOST=10.1.1.1
 export FYST_ACU_PORT=8100
+export FYST_ADAM_ADDR=192.168.1.120:502  # ADAM-6051 (E-stop & power)
 ./telescope-control-system
 ```
 
@@ -241,6 +242,61 @@ curl 'localhost:5600/status'
 ### `/telescope-position`
 
 Get details of telescope position (lat, long, elevation)
+
+## E-stop & Power
+
+These go through the ADAM-6051 module (`FYST_ADAM_ADDR`, Modbus/TCP), not the
+ACU, and are not queued: they act immediately, even while a command is running.
+
+### `/estop`
+
+`GET` reports whether the E-stop is on.
+
+```sh
+curl 'localhost:5600/estop'
+{"on":true}
+```
+
+### `/estop/on`
+
+Trigger the E-stop. The running command (if any) isn't aborted: use `/reset` afterwards.
+
+```sh
+curl -X POST 'localhost:5600/estop/on'
+```
+
+### `/estop/off`
+
+Clear the E-stop. Afterwards, use `/reset` to clear the ACU's failures.
+
+```sh
+curl -X POST 'localhost:5600/estop/off'
+```
+
+### `/power`
+
+`GET` reports whether the telescope power is on.
+
+```sh
+curl 'localhost:5600/power'
+{"on":true}
+```
+
+### `/power/off`
+
+Turn off the telescope power.
+
+```sh
+curl -X POST 'localhost:5600/power/off'
+```
+
+### `/power/on`
+
+Turn on the telescope power.
+
+```sh
+curl -X POST 'localhost:5600/power/on'
+```
 
 ## ACU Commands
 
