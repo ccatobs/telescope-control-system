@@ -39,6 +39,49 @@ func TestTrackVelocities(t *testing.T) {
 	}
 }
 
+// Celestial path velocities should include the path's own motion,
+// and match the motion between consecutive points.
+func TestPathCelestialVelocities(t *testing.T) {
+	t0 := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	const vlon, vlat = 0.05, -0.05 // [deg/s]
+	for _, coordsys := range []string{"ICRS", "Galactic"} {
+		var points [][5]float64
+		for i := range 60 {
+			dt := float64(i)
+			points = append(points, [5]float64{dt, 83.6 + vlon*dt, -5.4 + vlat*dt, vlon, vlat})
+		}
+		pattern := NewPathScanPattern(t0, points, coordsys)
+		iter := pattern.Iterator()
+		var prev ScanPatternSample
+		for i := 0; !pattern.Done(iter); i++ {
+			var p ScanPatternSample
+			if err := pattern.Next(iter, &p); err != nil {
+				t.Fatal(err)
+			}
+			if i > 0 {
+				dt := p.T.Sub(prev.T).Seconds()
+				vaz := math.Remainder(p.Az-prev.Az, 360) / dt
+				vel := (p.El - prev.El) / dt
+				avgVaz := (p.AzVel + prev.AzVel) / 2
+				avgVel := (p.ElVel + prev.ElVel) / 2
+				if math.Abs(vaz-avgVaz) > 1e-5 || math.Abs(vel-avgVel) > 1e-5 {
+					t.Errorf("%s at %v: velocity (%g,%g), want ~(%g,%g)", coordsys, p.T, avgVaz, avgVel, vaz, vel)
+				}
+			}
+			prev = p
+		}
+
+		// the path's motion dominates sidereal motion (~0.004 deg/s)
+		_, _, svaz, svel, err := celestial2AzElVel(coordsys, prev.T, points[59][1], points[59][2], 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if math.Hypot(prev.AzVel-svaz, prev.ElVel-svel) < 0.02 {
+			t.Errorf("%s: path velocity (%g,%g) ~ sidereal (%g,%g)", coordsys, prev.AzVel, prev.ElVel, svaz, svel)
+		}
+	}
+}
+
 // Track points should be trackStep apart, never closer than the ACU minimum,
 // and the last point should land on the stop time.
 func TestTrackSpacing(t *testing.T) {

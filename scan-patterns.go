@@ -332,8 +332,8 @@ func (path PathScanPattern) Next(iter *ScanPatternIterator, p *ScanPatternSample
 		az, el, vaz, vel = x[1], x[2], x[3], x[4]
 	case "ICRS", "Galactic":
 		var err error
-		az, el, vaz, vel, err = celestial2AzElVel(path.coordsys, t, x[1], x[2])
-		slog.Debug("path point", "t", t, "coordsys", path.coordsys, "lon", x[1], "lat", x[2], "az", az, "el", el, "vaz", vaz, "vel", vel)
+		az, el, vaz, vel, err = celestial2AzElVel(path.coordsys, t, x[1], x[2], x[3], x[4])
+		slog.Debug("path point", "t", t, "coordsys", path.coordsys, "lon", x[1], "lat", x[2], "vlon", x[3], "vlat", x[4], "az", az, "el", el, "vaz", vaz, "vel", vel)
 		if err != nil {
 			return err
 		}
@@ -394,7 +394,7 @@ func (track TrackScanPattern) Next(iter *ScanPatternIterator, p *ScanPatternSamp
 		az, el = track.ra, track.dec
 	case "ICRS", "Galactic":
 		var err error
-		az, el, vaz, vel, err = celestial2AzElVel(track.coordsys, t, track.ra, track.dec)
+		az, el, vaz, vel, err = celestial2AzElVel(track.coordsys, t, track.ra, track.dec, 0, 0)
 		slog.Debug("track point", "t", t, "coordsys", track.coordsys, "lon", track.ra, "lat", track.dec, "az", az, "el", el, "vaz", vaz, "vel", vel)
 		if err != nil {
 			return err
@@ -435,18 +435,19 @@ func celestial2AzEl(coordsys string, t time.Time, lon, lat float64) (float64, fl
 }
 
 // celestial2AzElVel is like celestial2AzEl, but also returns the az,el velocities [deg/s],
-// estimated by central difference.
-func celestial2AzElVel(coordsys string, t time.Time, lon, lat float64) (az, el, vaz, vel float64, err error) {
+// estimated by central difference, of a point moving at (vlon,vlat) [deg/s]. vlon is
+// the rate of change of the longitude coordinate itself (e.g. RA), not scaled by cos(lat).
+func celestial2AzElVel(coordsys string, t time.Time, lon, lat, vlon, vlat float64) (az, el, vaz, vel float64, err error) {
 	const h = 0.5 // [s]
 	az, el, err = celestial2AzEl(coordsys, t, lon, lat)
 	if err != nil {
 		return
 	}
-	az0, el0, err := celestial2AzEl(coordsys, t.Add(-Seconds2Duration(h)), lon, lat)
+	az0, el0, err := celestial2AzEl(coordsys, t.Add(-Seconds2Duration(h)), lon-vlon*h, lat-vlat*h)
 	if err != nil {
 		return
 	}
-	az1, el1, err := celestial2AzEl(coordsys, t.Add(Seconds2Duration(h)), lon, lat)
+	az1, el1, err := celestial2AzEl(coordsys, t.Add(Seconds2Duration(h)), lon+vlon*h, lat+vlat*h)
 	if err != nil {
 		return
 	}

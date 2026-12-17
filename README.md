@@ -182,7 +182,11 @@ ___
 
 ### `/path`
 
-Follow a path of points.
+Follow a path of points. Each point is `[t, lon, lat, vlon, vlat]`: the time in
+seconds after `start_time`, the position in `coordsys` (degrees), and its
+velocity (degrees/second). For `ICRS` and `Galactic`, `vlon` is the rate of
+change of the longitude coordinate itself (e.g. RA), not scaled by `cos(lat)`;
+the TCS converts the velocities to az/el, adding the sky's motion.
 
 ```sh
 curl 'localhost:5600/path' -d@- <<___
