@@ -234,6 +234,30 @@ func TestReadiness(t *testing.T) {
 		t.Error("ReadyToMove without StatusExtra8100: no error")
 	}
 
+	// disabled axes & computers block moves only with a fault, not a warning;
+	// a warning gets as far as the (missing) StatusExtra8100
+	for _, c := range []struct {
+		name string
+		set  func(*datasets.StatusGeneral8100, uint8)
+	}{
+		{"azimuth computer", func(r *datasets.StatusGeneral8100, v uint8) { r.AzimuthComputerDisabled = v }},
+		{"elevation computer", func(r *datasets.StatusGeneral8100, v uint8) { r.ElevationComputerDisabled = v }},
+		{"azimuth axis", func(r *datasets.StatusGeneral8100, v uint8) { r.AzimuthAxisDisabled = v }},
+		{"elevation axis", func(r *datasets.StatusGeneral8100, v uint8) { r.ElevationAxisDisabled = v }},
+	} {
+		for _, v := range []uint8{acuNoFault, acuWarning, acuFault} {
+			rec := &datasets.StatusGeneral8100{Year: 2024, Remote: true}
+			c.set(rec, v)
+			tel.status.Store(rec)
+			err := tel.ReadyToMove()
+			blocked := err != nil && strings.Contains(err.Error(), c.name+" disabled")
+			if blocked != (v == acuFault) {
+				t.Errorf("ReadyToMove with %s disabled = %d: %v", c.name, v, err)
+			}
+		}
+	}
+	tel.status.Store(&datasets.StatusGeneral8100{Year: 2024, Remote: true})
+
 	// motion commands need ReadyToMove; others only ReadyForCommands
 	for _, c := range []struct {
 		cmd      Command

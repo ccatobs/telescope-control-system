@@ -99,9 +99,24 @@ func (t Telescope) ReadyForCommands() error {
 	return nil
 }
 
+// Values of the ACU's FAULT status fields. The axis disabled fields are
+// Warning while an axis is idle (e.g. in Stop mode, with its power off):
+// the ACU enables it when it gets a mode command.
+const (
+	acuNoFault = 0
+	acuWarning = 1
+	acuFault   = 2
+)
+
+// isFault reports whether a FAULT field is a fault, rather than OK or a warning.
+func isFault(v uint8) bool {
+	return v > acuWarning
+}
+
 // ReadyToMove returns an error unless the telescope can move: it's
 // ReadyForCommands, the ACU's clock matches the TCS's, and the axes,
-// their computers, and their profilers are all enabled.
+// their computers, and their profilers are all enabled. Axes & computers
+// which are disabled with a warning, rather than a fault, count as enabled.
 func (t Telescope) ReadyToMove() error {
 	if err := t.ReadyForCommands(); err != nil {
 		return err
@@ -113,16 +128,16 @@ func (t Telescope) ReadyToMove() error {
 			return fmt.Errorf("ACU & TCS clock mismatch: %v", mismatch)
 		}
 	}
-	if rec.AzimuthComputerDisabled != 0 {
+	if isFault(rec.AzimuthComputerDisabled) {
 		return fmt.Errorf("ACU azimuth computer disabled")
 	}
-	if rec.ElevationComputerDisabled != 0 {
+	if isFault(rec.ElevationComputerDisabled) {
 		return fmt.Errorf("ACU elevation computer disabled")
 	}
-	if rec.AzimuthAxisDisabled != 0 {
+	if isFault(rec.AzimuthAxisDisabled) {
 		return fmt.Errorf("ACU azimuth axis disabled")
 	}
-	if rec.ElevationAxisDisabled != 0 {
+	if isFault(rec.ElevationAxisDisabled) {
 		return fmt.Errorf("ACU elevation axis disabled")
 	}
 	var extra datasets.StatusExtra8100
