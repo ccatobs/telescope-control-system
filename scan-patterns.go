@@ -303,13 +303,15 @@ type PathScanPattern struct {
 	coordsys string
 	points   [][5]float64
 	t0       time.Time
+	flag     int8 // program track info flag sent with every point (az & el)
 }
 
-func NewPathScanPattern(t0 time.Time, points [][5]float64, coordsys string) *PathScanPattern {
+func NewPathScanPattern(t0 time.Time, points [][5]float64, coordsys string, flag int8) *PathScanPattern {
 	return &PathScanPattern{
 		coordsys: coordsys,
 		points:   points,
 		t0:       t0,
+		flag:     flag,
 	}
 }
 
@@ -344,6 +346,8 @@ func (path PathScanPattern) Next(iter *ScanPatternIterator, p *ScanPatternSample
 	p.El = el
 	p.AzVel = vaz
 	p.ElVel = vel
+	p.AzFlag = path.flag
+	p.ElFlag = path.flag
 
 	iter.index++
 	return nil

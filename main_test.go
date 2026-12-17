@@ -128,7 +128,7 @@ func TestStatusParamsPath(t *testing.T) {
 		}),
 		StartedAt: 1.5,
 	})
-	want := `{"status":"ok","timestamp":1615586630.25,"command":{"id":8,"endpoint":"/path","params":{"coordsys":"ICRS","num_points":2,"start_time":1615586629},"started_at":1.5}}` + "\n"
+	want := `{"status":"ok","timestamp":1615586630.25,"command":{"id":8,"endpoint":"/path","params":{"coordsys":"ICRS","num_points":2,"start_time":1615586629,"flag":3},"started_at":1.5}}` + "\n"
 	if got := w.Body.String(); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

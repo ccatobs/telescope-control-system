@@ -264,7 +264,8 @@ func statusParams(cmd Command) any {
 			Coordsys  string  `json:"coordsys"`
 			NumPoints int     `json:"num_points"`
 			StartTime float64 `json:"start_time"`
-		}{x.Coordsys, len(x.Points), x.StartTime}
+			Flag      int8    `json:"flag"`
+		}{x.Coordsys, len(x.Points), x.StartTime, x.flag()}
 	}
 	return cmd
 }

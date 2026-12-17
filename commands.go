@@ -584,6 +584,22 @@ type pathCmd struct {
 	Coordsys  string       `json:"coordsys"`
 	Points    [][5]float64 `json:"points"`
 	StartTime float64      `json:"start_time"`
+	// Program track info flag (VA Webserver ICD r1.6, section 3.1.3):
+	// 0 = no information (ACU detects steps; linear interpolation near them),
+	// 3 = no profile during track (no step detection; spline interpolation).
+	// Omitted means defaultPathFlag.
+	Flag *int8 `json:"flag,omitempty"`
+}
+
+// defaultPathFlag is the info flag sent when a /path command doesn't specify one.
+const defaultPathFlag int8 = 3
+
+// flag returns the program track info flag to send with every point.
+func (cmd pathCmd) flag() int8 {
+	if cmd.Flag == nil {
+		return defaultPathFlag
+	}
+	return *cmd.Flag
 }
 
 func (cmd pathCmd) Check() error {
@@ -599,6 +615,12 @@ func (cmd pathCmd) Check() error {
 		return fmt.Errorf("no points in path")
 	}
 
+	// flags 1 (linear scan) & 2 (turnaround) need a specific structure, so
+	// only allow 0 (no information) and 3 (no profile during track)
+	if f := cmd.flag(); f != 0 && f != 3 {
+		return fmt.Errorf("bad flag %d: must be 0 or 3", f)
+	}
+
 	// check the times
 	for i := 1; i < len(cmd.Points); i++ {
 		// ACU ICD v2.0, section 8.9.3:
@@ -609,7 +631,7 @@ func (cmd pathCmd) Check() error {
 	}
 
 	// check the first 100 coordinates
-	pattern := NewPathScanPattern(jsontime(cmd.StartTime), cmd.Points, cmd.Coordsys)
+	pattern := NewPathScanPattern(jsontime(cmd.StartTime), cmd.Points, cmd.Coordsys, cmd.flag())
 	iter := pattern.Iterator()
 	for i := 0; i < 100; i++ {
 		if pattern.Done(iter) {
@@ -630,6 +652,6 @@ func (cmd pathCmd) Check() error {
 }
 
 func (cmd pathCmd) Start(ctx context.Context, tel *Telescope) (IsDoneFunc, error) {
-	pattern := NewPathScanPattern(jsontime(cmd.StartTime), cmd.Points, cmd.Coordsys)
+	pattern := NewPathScanPattern(jsontime(cmd.StartTime), cmd.Points, cmd.Coordsys, cmd.flag())
 	return startPattern(ctx, tel, pattern)
 }

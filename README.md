@@ -188,6 +188,15 @@ velocity (degrees/second). For `ICRS` and `Galactic`, `vlon` is the rate of
 change of the longitude coordinate itself (e.g. RA), not scaled by `cos(lat)`;
 the TCS converts the velocities to az/el, adding the sky's motion.
 
+The optional `flag` sets the ACU program track info flag sent with every point
+(VA Webserver ICD r1.6, section 3.1.3):
+
+- `3` (default), "No profile during track": no step detection; the ACU always
+  uses spline interpolation. Recommended by the ICD for Lissajous patterns,
+  spirals, and similar dynamic paths.
+- `0`, "No Information": the ACU checks for steps in position or velocity and
+  switches to linear interpolation near them.
+
 ```sh
 curl 'localhost:5600/path' -d@- <<___
 {

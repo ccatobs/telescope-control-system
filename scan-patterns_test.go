@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestPathCelestialVelocities(t *testing.T) {
 			dt := float64(i)
 			points = append(points, [5]float64{dt, 83.6 + vlon*dt, -5.4 + vlat*dt, vlon, vlat})
 		}
-		pattern := NewPathScanPattern(t0, points, coordsys)
+		pattern := NewPathScanPattern(t0, points, coordsys, 0)
 		iter := pattern.Iterator()
 		var prev ScanPatternSample
 		for i := 0; !pattern.Done(iter); i++ {
@@ -210,6 +211,54 @@ func TestJerkTransition(t *testing.T) {
 		}
 		if p, v := tr.at(T); math.Abs(p-p1) > 1e-9 || math.Abs(v-v1) > 1e-9 {
 			t.Errorf("%v: end (%g,%g), want (%g,%g)", c, p, v, p1, v1)
+		}
+	}
+}
+
+// A path's info flag should be sent with every point, on both axes.
+func TestPathFlag(t *testing.T) {
+	t0 := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	points := [][5]float64{{0, 180, 45, 0.1, 0}, {1, 180.1, 45, 0.1, 0}, {2, 180.2, 45, 0.1, 0}}
+	for _, flag := range []int8{0, 3} {
+		pattern := NewPathScanPattern(t0, points, "Horizon", flag)
+		iter := pattern.Iterator()
+		for !pattern.Done(iter) {
+			var p ScanPatternSample
+			if err := pattern.Next(iter, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.AzFlag != flag || p.ElFlag != flag {
+				t.Errorf("flags %d,%d, want %d", p.AzFlag, p.ElFlag, flag)
+			}
+		}
+	}
+}
+
+// /path should only accept flags 0 & 3.
+func TestPathCmdFlag(t *testing.T) {
+	start := Time2Unixtime(time.Now().Add(time.Minute))
+	points := [][5]float64{{0, 180, 45, 0.1, 0}, {1, 180.1, 45, 0.1, 0}}
+	for flag, ok := range map[int8]bool{0: true, 1: false, 2: false, 3: true, 4: false} {
+		cmd := pathCmd{Coordsys: "Horizon", Points: points, StartTime: start, Flag: &flag}
+		if err := cmd.Check(); (err == nil) != ok {
+			t.Errorf("flag %d: err=%v, want ok=%v", flag, err, ok)
+		}
+	}
+}
+
+// /path should default to flag 3, but allow an explicit 0.
+func TestPathCmdFlagDefault(t *testing.T) {
+	for body, want := range map[string]int8{
+		`{"coordsys":"Horizon"}`:          3,
+		`{"coordsys":"Horizon","flag":0}`: 0,
+		`{"coordsys":"Horizon","flag":3}`: 3,
+	} {
+		var cmd pathCmd
+		if err := json.Unmarshal([]byte(body), &cmd); err != nil {
+			t.Fatal(err)
+		}
+		if got := cmd.flag(); got != want {
+			t.Errorf("%s: flag %d, want %d", body, got, want)
 		}
 	}
 }
